@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>يلا نتعلم عربي</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:"Segoe UI",Tahoma,Arial,sans-serif;background:linear-gradient(160deg,#ffe7a8,#ffc7d9 50%,#b9e3ff);}
+  .card{background:#fff;border-radius:24px;box-shadow:0 10px 40px #0002;padding:32px 28px;width:min(92vw,380px);text-align:center}
+  h1{margin:0 0 6px;font-size:28px;color:#4b2a7b}
+  p{color:#555;margin:6px 0 18px;font-size:16px}
+  input{width:100%;box-sizing:border-box;font-size:20px;padding:12px 14px;border:2px solid #d8c9f0;border-radius:14px;text-align:center;direction:ltr}
+  input:focus{outline:none;border-color:#7b4bd1}
+  button{margin-top:14px;width:100%;font-size:20px;padding:12px;border:0;border-radius:14px;background:#7b4bd1;color:#fff;cursor:pointer}
+  button:disabled{opacity:.6}
+  .err{color:#c0392b;min-height:22px;margin-top:10px;font-size:15px}
+  .small{font-size:13px;color:#888;margin-top:14px}
+</style>
+</head>
+<body>
+<form class="card" id="f" autocomplete="on">
+  <h1>🌟 يلا نتعلم عربي</h1>
+  <p>اكتب كلمة السر العائلية<br><span class="small">Enter the family password</span></p>
+  <input id="pw" type="password" autocomplete="current-password" required autofocus>
+  <button id="go" type="submit">ادخل</button>
+  <div class="err" id="err"></div>
+  <div class="small">الجهاز يتذكر كلمة السر، ما تحتاج تكتبها كل مرة</div>
+</form>
+<script>
+(async () => {
+  const $ = id => document.getElementById(id);
+  const err = m => { $('err').textContent = m; };
+  if (!('serviceWorker' in navigator) || !window.crypto || !crypto.subtle) {
+    $('go').disabled = true;
+    return err('افتح الرابط في Chrome أو Safari أو Edge (مو التصفح الخاص)');
+  }
+  const reg = await navigator.serviceWorker.register('sw.js', { scope: './' });
+  await navigator.serviceWorker.ready;
+  const ask = msg => new Promise(res => {
+    const ch = new MessageChannel(); ch.port1.onmessage = e => res(e.data);
+    (reg.active || navigator.serviceWorker.controller).postMessage(msg, [ch.port2]);
+  });
+  const open = () => location.replace('app/');
+  if (location.hash !== '#logout') { const s = await ask({ type: 'status' }); if (s && s.ok) return open(); }
+  else { await ask({ type: 'logout' }); history.replaceState(null, '', location.pathname); }
+  $('f').addEventListener('submit', async ev => {
+    ev.preventDefault(); err(''); $('go').disabled = true; $('go').textContent = '...';
+    try {
+      const [mb, kdf] = await Promise.all([fetch('m.bin', { cache: 'no-store' }).then(r => r.arrayBuffer()), fetch('kdf.json', { cache: 'no-store' }).then(r => r.json())]);
+      const u = new Uint8Array(mb), salt = u.slice(0, 16), m = u.slice(16);
+      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode($('pw').value.trim()), 'PBKDF2', false, ['deriveBits']);
+      const raw = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: kdf.iter, hash: 'SHA-256' }, base, 256);
+      const k = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+      try { await crypto.subtle.decrypt({ name: 'AES-GCM', iv: m.slice(0, 12) }, k, m.slice(12)); }
+      catch (e) { throw new Error('wrong'); }
+      const r = await ask({ type: 'setKey', raw });
+      if (!r || !r.ok) throw new Error(r && r.error || 'sw');
+      open();
+    } catch (e) {
+      err(e.message === 'wrong' ? 'كلمة السر غلط، جرّب مرة ثانية' : 'صار خطأ، حدّث الصفحة وجرّب مرة ثانية');
+      $('go').disabled = false; $('go').textContent = 'ادخل';
+    }
+  });
+})();
+</script>
+</body>
+</html>
